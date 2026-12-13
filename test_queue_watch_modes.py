@@ -66,6 +66,20 @@ if mode == "route":
 elif mode == "main":
     Q.PAUSE = 0.3
     print("RC", Q.main(), flush=True)
+elif mode == "flaky":
+    # pending.py answers by a script: "ok" = the report, "fail" = a timeout; past the script, the report
+    import os
+    script = os.environ["FLAKY"].split(",")
+    def fake_run3(cmd, **kw):
+        if cmd[-1] == "pending.py":
+            step = script.pop(0) if script else "ok"
+            if step == "fail":
+                raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+            return types.SimpleNamespace(stdout=report, returncode=0)
+        return real_run(cmd, **kw)
+    Q.subprocess.run = fake_run3
+    Q.PAUSE = 0.3
+    print("RC", Q.main(), flush=True)
 elif mode == "bellrace":
     import time
     calls = [0]
@@ -131,6 +145,17 @@ def run() -> int:
     old_me = route(tmp, ["--only", PRIVATE])
     check("without any flag the folder still falls to the private session, as before",
           "mailwatch-1" in old_me and "pending-eyes-1" in old_me, str(sorted(old_me)))
+
+    # ── TAKEN WHILE BEING READ (2026-10-31) ─────────────────────────────────
+    # A room request listed by the queue report but already moved to served/ when its file is read: its chat must
+    # not read as None and fall to the private session. Nobody is called for it.
+    (tmp / "served").mkdir(exist_ok=True)
+    (tmp / "requests" / "200-777.json").rename(tmp / "served" / "200-777.json")
+    me_r = route(tmp, ["--only", PRIVATE, "--no-mail"])
+    rooms_r = route(tmp, ["--except", PRIVATE, "--mail"])
+    check("a room request taken between the listing and the read wakes NOBODY (not the private session)",
+          "200-777" not in me_r and "200-777" not in rooms_r, f"me={sorted(me_r)} rooms={sorted(rooms_r)}")
+    (tmp / "served" / "200-777.json").rename(tmp / "requests" / "200-777.json")
 
     # ── A THIRD, DEDICATED ROOM (2026-10-09: the principal's lawyer group) ──
     me3 = route(tmp, ["--only", PRIVATE, "--no-mail"])
@@ -244,6 +269,27 @@ def run() -> int:
     check("  and a PROBLEM ends it too — in this mode a line that does not end the process wakes no one",
           ended, "it kept running on a broken report")
     (tmp / "driver.py").write_text(drv, encoding="utf-8")
+    (tmp / "report.txt").write_text(REPORT.replace("\\n", "\n"), encoding="utf-8")
+
+    # ONE POLL TIMING OUT is a busy machine, not a broken queue (2026-11-09: pending.py past its 30 s under load ended
+    # the private watch with no request, every few minutes). It must neither end the watch nor wipe SEEN.
+    def flaky(script, flags, limit):
+        try:
+            p = subprocess.run([sys.executable, "driver.py", json.dumps(flags + ["flaky"])], cwd=tmp,
+                               env=dict(ENV, FLAKY=script), capture_output=True, text=True, timeout=limit)
+            return True, p.stdout
+        except subprocess.TimeoutExpired as e:
+            return False, (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+    seen1 = tmp / ".queue-watch-seen-only-500.json"
+    seen1.unlink(missing_ok=True)
+    ended, out = flaky("fail", ["--only", PRIVATE, "--no-mail", "--until-called"], 10)
+    check("  one failed poll does NOT end it: the next good poll's call does",
+          ended and "RC 0" in out and "100-500" in out, out[-300:])
+    seen1.write_text(json.dumps(["100-500", "pending-eyes-2", "emoji-notice-1"]), encoding="utf-8")
+    ended, out = flaky("ok,fail,ok", ["--only", PRIVATE, "--no-mail", "--until-called"], 4)
+    check("  and a failed poll between two good ones forgets nothing: no call is shouted again",
+          not ended and "100-500" not in out, out[-300:])
+    seen1.unlink(missing_ok=True)
     # EACH CASE LEAVES THE SANDBOX AS IT FOUND IT. The first version of this
     # stand emptied the report here and never put it back, and the next case
     # hung for thirty seconds on correct code, waiting for a call that its own

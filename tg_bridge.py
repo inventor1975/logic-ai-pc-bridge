@@ -500,7 +500,7 @@ def spend_grant(gid: str) -> None:
 
 
 def send_file(chat_id: int, path: Path, caption: str = "",
-              as_photo: bool = False) -> dict[str, Any]:
+              as_photo: bool = False, as_voice: bool = False) -> dict[str, Any]:
     """Send a file to a chat. Multipart assembled by hand, no third-party
     libraries.
 
@@ -516,8 +516,11 @@ def send_file(chat_id: int, path: Path, caption: str = "",
     """
     if not path.exists():
         return {"ok": False, "description": f"no such file: {path}"}
-    method = "sendPhoto" if as_photo else "sendDocument"
-    field = "photo" if as_photo else "document"
+    # sendVoice plays the file as a voice note (OGG/Opus); sent as a document the
+    # same bytes would arrive as a file to download.
+    method = "sendVoice" if as_voice else "sendPhoto" if as_photo else "sendDocument"
+    field = "voice" if as_voice else "photo" if as_photo else "document"
+    ctype = "audio/ogg" if as_voice else "application/octet-stream"
     if len(caption) > 1024:
         print(f"[{now()}] caption {len(caption)} > 1024, cut")
         caption = caption[:1021] + "..."
@@ -542,7 +545,7 @@ def send_file(chat_id: int, path: Path, caption: str = "",
     parts.append(f"--{boundary}\r\n".encode())
     parts.append((f'Content-Disposition: form-data; name="{field}"; '
                   f'filename="{safe}"\r\n'
-                  f'Content-Type: application/octet-stream\r\n\r\n').encode())
+                  f'Content-Type: {ctype}\r\n\r\n').encode())
     parts.append(path.read_bytes() + b"\r\n")
     parts.append(f"--{boundary}--\r\n".encode())
     body = b"".join(parts)
@@ -555,6 +558,66 @@ def send_file(chat_id: int, path: Path, caption: str = "",
             return json.loads(r.read().decode())
     except Exception as e:
         return {"ok": False, "description": f"{type(e).__name__}: {e}"}
+
+
+def speakable(text: str, limit: int | None = None) -> str:
+    """The part of a written reply that makes sense read aloud.
+
+    A reply is written for the eye: links, file paths, code and markup are
+    useful on screen and noise in the ear — a synthesised voice spelling out a
+    URL letter by letter is worse than silence. They are dropped (a markdown
+    link keeps its words), and the result is cut at a sentence boundary under
+    the limit, because the text itself has already gone out in full.
+    """
+    limit = C.TTS_MAX_CHARS if limit is None else limit
+    t = re.sub(r"```.*?```", " ", text, flags=re.S)             # code blocks
+    t = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", t)              # [words](link) -> words
+    t = re.sub(r"`[^`]*`", " ", t)                              # inline code, paths
+    t = re.sub(r"https?://\S+", " ", t)                         # bare links
+    t = re.sub(r"(?<![\w.])(?:~|\.{1,2})?/[\w.\-/]+", " ", t)   # file paths
+    t = re.sub(r"[*_#>|]+", " ", t)                             # markup
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\s*\n\s*", "\n", t).strip()
+    if len(t) > limit:
+        cut = t[:limit]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("\n"))
+        t = cut[:end + 1] if end > limit // 2 else cut
+    return t.strip()
+
+
+def speak_job(chat_id: int, text: str, reply_to: int | None = None) -> None:
+    """Read a reply aloud and send it as a voice note (after its text).
+
+    Runs in its own thread: synthesis takes seconds and the outbox must not
+    wait for it. A failure is printed and costs nothing but the voice — the
+    text has already been delivered, so no answer is lost.
+    """
+    words = speakable(text)
+    if not words or not C.TTS_RUN:
+        return
+    C.VOICE.mkdir(exist_ok=True)
+    out = C.VOICE / f"reply-{int(time.time() * 1000)}-{chat_id}.ogg"
+    argv = [a.replace("{out}", str(out)) for a in C.TTS_RUN]
+    t0 = time.monotonic()
+    try:
+        p = subprocess.run(argv, input=words, text=True, capture_output=True,
+                           timeout=C.TTS_TIMEOUT)
+    except Exception as e:
+        print(f"[{now()}] speak: synthesis FAILED to run: {type(e).__name__}: {e}")
+        return
+    if p.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+        print(f"[{now()}] speak: synthesis FAILED (exit {p.returncode}): "
+              f"{(p.stderr or '')[-300:]}")
+        out.unlink(missing_ok=True)
+        return
+    synth = time.monotonic() - t0
+    r = send_file(chat_id, out, as_voice=True)
+    if r.get("ok"):
+        print(f"[{now()}] speak: voice reply -> {chat_id}, {len(words)} chars, "
+              f"synthesis {synth:.1f}s, {out.stat().st_size} bytes")
+    else:
+        print(f"[{now()}] speak: voice NOT sent: {r.get('description')}")
+    out.unlink(missing_ok=True)
 
 
 def fetch_file(file_id: str, dest: Path, max_bytes: int | None = None) -> bool:
@@ -2105,6 +2168,39 @@ def mail_watch() -> None:
         {"in": cur_in, "out": cur_out, "paths": paths, "in_sig": sig_in,
          "root": root_now, "root_path": root_path},
         ensure_ascii=False), encoding="utf-8")
+    # PRIVATE FOLDERS leave the general call (see PRIVATE_FOLDERS in config).
+    # A new or changed file under a folder's `watch` becomes its own chat-less
+    # call — it falls to the private session, not to the mail zone.
+    def _in(f: str, base: str) -> bool:
+        return f == base or f.startswith(base + "/")
+    for pf in C.PRIVATE_FOLDERS:
+        w = pf["path"] + ("/" + pf["watch"] if pf["watch"] else "")
+        hit_new = [f for f in new_root if _in(f, w)]
+        hit_changed = [f for f in changed_root if _in(f, w)]
+        if not (hit_new or hit_changed):
+            continue
+        chunks = [T("mail.private_label", folder=pf["path"])]
+        if hit_new:
+            chunks.append(T("mail.arrived", folder=w) + "\n"
+                          + "\n".join(f"    {f}" for f in hit_new))
+        if hit_changed:
+            chunks.append(T("mail.edited", folder=w) + "\n"
+                          + "\n".join(f"    {f}" for f in hit_changed))
+        chunks.append(T("mail.data_not_orders"))
+        stem = f"privatefolder-{time.time_ns() // 1_000_000}"
+        while C.REQUESTS.joinpath(f"{stem}.json").exists():   # two in one millisecond
+            time.sleep(0.002)
+            stem = f"privatefolder-{time.time_ns() // 1_000_000}"
+        C.REQUESTS.joinpath(f"{stem}.json").write_text(json.dumps({
+            "request_id": stem, "chat_id": None, "from_principal": False,
+            "selfcheck": False, "text": "\n\n".join(chunks)},
+            ensure_ascii=False), encoding="utf-8")
+        print(f"[{now()}] private folder {pf['path']}: {len(hit_new)} new, {len(hit_changed)} changed")
+    if C.PRIVATE_FOLDERS:
+        mine = lambda f: any(_in(f, pf["path"]) for pf in C.PRIVATE_FOLDERS)
+        new_root = [f for f in new_root if not mine(f)]
+        changed_root = [f for f in changed_root if not mine(f)]
+        gone_root = [f for f in gone_root if not mine(f)]
     if not (new_in or gone_out or edited_in or new_root or changed_root or gone_root):
         return
 
@@ -2433,7 +2529,8 @@ def nudge_unanswered() -> None:
     """
     cutoff = time.time() - C.NUDGE_AFTER_MIN * 60
     for f in sorted(C.REQUESTS.glob("*.json")):
-        if f.name.startswith(("verdict-", "needsfile-", "reaction-", "control-", "pending-eyes-", "mailwatch-")):
+        if f.name.startswith(("verdict-", "needsfile-", "reaction-", "control-", "pending-eyes-", "mailwatch-",
+                              "privatefolder-")):
             continue                       # these are my own notes, not their waiting
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
@@ -3089,6 +3186,12 @@ def flush_outbox() -> None:
             mid_sent = (r.get("result") or {}).get("message_id")
             item["sent_message_id"] = mid_sent
             item["sent_at"] = now()
+            # ASKED BY VOICE, ANSWERED BY VOICE: say.py marks "speak" when the
+            # reply answers a voice note. The voice follows the text, never
+            # replaces it, and goes in its own thread.
+            if item.get("speak") and C.TTS_RUN:
+                threading.Thread(target=_guarded, args=(speak_job, chat_id, text),
+                                 daemon=True).start()
             prop = item.get("proposal")
             if prop:
                 # Binding the proposal to the MESSAGE ID is mandatory: the

@@ -30,6 +30,7 @@
   "mail.appeared": "APPEARED in {folder}:",
   "mail.gone_yours": "GONE from {folder} — either you took it OR we deleted it; the watch cannot tell those apart:",
   "mail.room_event": "SHARED FOLDER — an event matching «{match}».",
+  "mail.private_label": "YOUR PRIVATE FOLDER {folder} — something came in; read it and summarise it for the operator:",
   "watch.poll_failed": "polling the queue failed: {error}",
   "watch.pattern_blind": "THE PATTERN IS BLIND: the queue claims {claimed}, {recognised} recognised — fix PATTERN in {file}",
   "watch.you_are_called": "TELEGRAM, YOU ARE CALLED — {name} — {text}",

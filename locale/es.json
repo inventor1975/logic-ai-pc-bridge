@@ -30,6 +30,7 @@
   "mail.appeared": "APARECIÓ en {folder}:",
   "mail.gone_yours": "DESAPARECIÓ de {folder} — o lo recogisteis vosotros O lo borramos nosotros; la vigilancia no distingue una cosa de la otra:",
   "mail.room_event": "CARPETA DE INTERCAMBIO — un evento según el patrón «{match}».",
+  "mail.private_label": "TU CARPETA PRIVADA {folder} — ha llegado algo; léelo y resúmelo para el operador:",
   "watch.poll_failed": "la consulta de la cola falló: {error}",
   "watch.pattern_blind": "EL PATRÓN ESTÁ CIEGO: la cola declara {claimed}, reconocidos {recognised} — corrige PATTERN en {file}",
   "watch.you_are_called": "TELEGRAM, TE LLAMAN — {name} — {text}",

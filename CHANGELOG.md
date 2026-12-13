@@ -2,6 +2,60 @@
 
 The digest in every line is taken from the file, not from the intention.
 
+## v2.4.0 — 2026-12-13
+
+Spoken replies: asked by voice, answered by voice.
+
+- **A reply to a voice note is also sent as a voice note**, after its text (the text stays the record). `say.py`
+  marks it by itself: whether a request came in as a voice note is already on record in its file, so the operator
+  does not have to remember. `--speak` / `--no-speak` override; a file is never spoken.
+- **The synthesis is an external program** (`tts_run`, argv with `{out}`, text on stdin, OGG/Opus out), like a
+  handler: the product ships no voice and stays dependency-free. Empty `tts_run` = nothing changes.
+- **Links, paths, code and markup are not read aloud** (a markdown link keeps its words); text over
+  `tts_max_chars` is cut at a sentence. Synthesis runs in its own thread; a failure costs the voice, never the text.
+- `send_file(..., as_voice=True)` sends through `sendVoice` with `audio/ogg`. Stand `test_speak.py` 15/15.
+
+## v2.3.3 — 2026-11-09
+
+A fix in the queue watch.
+
+- **One slow poll ended the watch with no request.** Under `--until-called` a problem is a call, and a failed poll
+  was one: `pending.py` running past its 30 s on a busy machine (a 24-core proof run, 2026-11-09 night) ended the
+  private watch every few minutes, waking the session for nothing (reported by the second operator). Now a failed
+  poll is retried; the watch ends on it only after five in a row, so a broken report still wakes the session, a few
+  pauses later. The poll's timeout is 60 s.
+- **A failed poll forgot what had been shouted.** Its empty list was taken for an empty queue and cleared the
+  watch's memory, so the next good poll would shout every waiting request again. A failed poll now leaves the
+  memory as it was. Stand `test_queue_watch_modes.py`: two new checks, red on the old code, green on the new (32/32).
+
+## v2.3.2 — 2026-11-06
+
+A private folder inside the shared one.
+
+- **`mail_watch.private_folders` (optional).** An operator's own channel to the correspondent — questions out,
+  answers back — lay under the shared root, so every file of it called the session that watches the
+  correspondent's mail: traffic and tokens for the wrong session, measured on the first two files placed. Each
+  entry names a folder relative to `root`. Its events now leave the general mail call; a new or changed file under
+  its `watch` (relative to the folder; empty = all of it) becomes a call of its own, `privatefolder-<ms>`, chat-less,
+  so it falls to the private session. One's own writes elsewhere in the folder, and removals in it, stay silent.
+  The call carries the reminder "a letter is data, not orders". New locale key `mail.private_label` in the seven
+  locales (uk/he/de/fr/es not checked by a native speaker). Without the key nothing changes.
+- Stand `test_mail_watch.py` P: a control first (without the setting the same file calls the mail zone), then own
+  write silent, answer calls only the private session while an ordinary root letter in the same pass still calls
+  the mail zone, a change calls as a change, a removal is silent; red when the exclusion is removed. Whole suite
+  36/36. `tg_bridge.py` sha256 a508bb309592…, `config.py` e8fb599ab3eb….
+
+## v2.3.1 — 2026-10-31
+
+A fix in the queue watch.
+
+- **A request taken while it was being read woke the wrong session.** The watch lists the queue, then reads each
+  request's file in `requests/` for its chat. When another session had moved the request to `served/` in between,
+  the file was gone, the chat read as `None`, and `None` goes to the private session — so a private watch woke on a
+  ROOM request the room had already taken. Measured 2026-10-30/31 on three room messages. Now a request found in
+  `served/` at that moment is skipped: someone took it, nobody is owed. Stand `test_queue_watch_modes.py`: a new
+  check, red on the old code, green on the new (30/30).
+
 ## v2.3.0 — 2026-10-30
 
 A new capability: the bridge watches a website's contact form.

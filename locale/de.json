@@ -30,6 +30,7 @@
   "mail.appeared": "ERSCHIENEN in {folder}:",
   "mail.gone_yours": "VERSCHWUNDEN aus {folder} — entweder haben Sie es geholt ODER wir haben es gelöscht; die Überwachung kann das nicht unterscheiden:",
   "mail.room_event": "AUSTAUSCHORDNER — ein Ereignis nach dem Muster «{match}».",
+  "mail.private_label": "DEIN PRIVATER ORDNER {folder} — etwas ist eingegangen; lies es und fasse es für den Betreiber zusammen:",
   "watch.poll_failed": "Abfrage der Warteschlange fehlgeschlagen: {error}",
   "watch.pattern_blind": "DAS MUSTER IST BLIND: die Warteschlange meldet {claimed}, erkannt wurden {recognised} — PATTERN in {file} korrigieren",
   "watch.you_are_called": "TELEGRAM, SIE WERDEN GERUFEN — {name} — {text}",

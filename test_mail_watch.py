@@ -25,6 +25,8 @@ Each property catches its own failure:
   M) the root is copied into the mirror, beside the sides and not inside them,
      and the mirror's own history is left alone.
   N) a mirror lying inside the root is refused aloud, not copied into itself.
+  P) a private folder under the root calls only its own (private) session, and only for
+     its `watch`; one's own writes there stay silent; the mail zone is not called.
 Plus: the letter carries the reminder "data, not orders" — protection against a
 text that arrived commanding the assistant behind people's backs.
 """
@@ -211,6 +213,55 @@ def run() -> int:
     mm &= (C.MAILWATCH_MIRROR / ".git" / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/main\n"
     ok &= mm
     print(" M: the root is mirrored beside the sides, the mirror's history untouched:", "OK" if mm else "FAIL")
+
+    # P) a PRIVATE folder under the root: its events leave the general call; a new
+    #    or changed file under its `watch` is a chat-less call of its own; one's
+    #    own writes elsewhere in it stay silent. Control first: without the
+    #    setting the same file WOULD call the mail zone (both sides of the fork).
+    def calls(prefix):
+        return sorted(C.REQUESTS.glob(prefix + "-*.json"))
+    priv = root / "Operator-Channel"
+    (priv / "Q").mkdir(parents=True); (priv / "A").mkdir()
+    C.PRIVATE_FOLDERS = []
+    mail0 = len(calls("mailwatch"))
+    (priv / "Q" / "control-question.md").write_text("control", encoding="utf-8")
+    mw()
+    pc = len(calls("mailwatch")) == mail0 + 1                  # control: it does call without the setting
+    C.PRIVATE_FOLDERS = [{"path": "Operator-Channel", "watch": "A"}]
+    mail1, priv1 = len(calls("mailwatch")), len(calls("privatefolder"))
+    (priv / "Q" / "my-question.md").write_text("my own question", encoding="utf-8")
+    mw()
+    pq = len(calls("mailwatch")) == mail1 and len(calls("privatefolder")) == priv1   # own write: silent
+    (priv / "A" / "their-answer.md").write_text("their answer", encoding="utf-8")
+    (root / "SHARED-beside.md").write_text("an ordinary root letter in the same pass", encoding="utf-8")
+    mw()
+    pa = len(calls("privatefolder")) == priv1 + 1
+    if pa:
+        r = json.loads(calls("privatefolder")[-1].read_text(encoding="utf-8"))
+        pa &= r["chat_id"] is None and "their-answer.md" in r["text"]
+        pa &= C.T("mail.data_not_orders") in r["text"]
+        pa &= r["request_id"].startswith("privatefolder-")
+    gen = latest()
+    pa &= len(calls("mailwatch")) == mail1 + 1                # the ordinary root letter still calls the mail zone
+    pa &= gen is not None and "SHARED-beside.md" in gen["text"] and "their-answer.md" not in gen["text"]
+    ans = priv / "A" / "their-answer.md"
+    ans.write_text("their answer, revised", encoding="utf-8")
+    t = time.time() + 9
+    os.utime(ans, (t, t))
+    mail2, priv2 = len(calls("mailwatch")), len(calls("privatefolder"))
+    mw()
+    pe = len(calls("privatefolder")) == priv2 + 1 and len(calls("mailwatch")) == mail2
+    pe &= C.T("mail.edited", folder="Operator-Channel/A") in json.loads(
+        calls("privatefolder")[-1].read_text(encoding="utf-8"))["text"]
+    (priv / "Q" / "my-question.md").unlink()
+    mail3, priv3 = len(calls("mailwatch")), len(calls("privatefolder"))
+    mw()
+    pg = len(calls("mailwatch")) == mail3 and len(calls("privatefolder")) == priv3   # a removal inside: silent
+    pp = pc and pq and pa and pe and pg
+    C.PRIVATE_FOLDERS = []
+    ok &= pp
+    print(" P: a private folder calls only its own session, only for its watch:",
+          "OK" if pp else f"FAIL (control {pc}, own {pq}, answer {pa}, change {pe}, removal {pg})")
 
     # N) a mirror inside the root is refused aloud
     saved = C.MAILWATCH_MIRROR

@@ -30,6 +30,7 @@
   "mail.appeared": "APPARU dans {folder} :",
   "mail.gone_yours": "DISPARU de {folder} — soit vous l'avez pris, SOIT nous l'avons supprimé ; la surveillance ne fait pas la différence :",
   "mail.room_event": "DOSSIER D'ÉCHANGE — un événement correspondant au motif «{match}».",
+  "mail.private_label": "TON DOSSIER PRIVÉ {folder} — quelque chose est arrivé ; lis-le et résume-le pour l'opérateur :",
   "watch.poll_failed": "l'interrogation de la file a échoué : {error}",
   "watch.pattern_blind": "LE MOTIF EST AVEUGLE : la file annonce {claimed}, {recognised} reconnus — corrigez PATTERN dans {file}",
   "watch.you_are_called": "TELEGRAM, ON VOUS APPELLE — {name} — {text}",

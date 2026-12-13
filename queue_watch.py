@@ -24,6 +24,13 @@ import config as C
 
 T = C.T
 PAUSE = 20.0
+# A FAILED POLL IS RETRIED before it ends the watch (2026-11-09). Under --until-called a problem is a call — but one
+# poll timing out is the machine being busy, not the queue being broken: MEASURED 2026-11-09 night, pending.py ran
+# past its 30 s under a 24-core proof run and the private watch ended with no request, every few minutes (Logik3's
+# report). Now a poll failure wakes the session only when it repeats POLL_FAIL_LIMIT times in a row; a broken report
+# still ends the watch, a few pauses later instead of at once.
+POLL_FAIL_LIMIT = 5
+POLL_TIMEOUT = 60
 
 # ZONE. Two sessions may watch one bridge: one for the operator's private chat,
 # one for every other room. A request's file is named <message>-<chat>, so a
@@ -268,7 +275,7 @@ def mark_taken(name: str) -> bool:
 def queue():
     try:
         out = subprocess.run([sys.executable, "pending.py"], cwd=HERE,
-                             capture_output=True, text=True, timeout=30).stdout
+                             capture_output=True, text=True, timeout=POLL_TIMEOUT).stdout
     except (OSError, subprocess.SubprocessError) as e:
         return None, [], T("watch.poll_failed", error=str(e))
     lines = out.splitlines()
@@ -296,6 +303,13 @@ def queue():
                 chat = d.get("chat_id")
             except (ValueError, OSError):
                 pass
+        elif (HERE / "served" / f"{name}.json").exists():
+            # TAKEN BETWEEN THE LISTING AND THIS READ. The queue report named it, but by the time its file was read
+            # another session had already moved it to served/. Its chat then read as None, and None falls to the
+            # private session by the rule above — so the PRIVATE watch woke on a ROOM request the room had just
+            # taken. Measured 2026-10-30/31: messages 10833, 10875 and 10893 of a room woke the private operator,
+            # each already in served/ when looked at. A request someone took is owed by no one: no call.
+            continue
         if not text:
             text = lines[i+1].strip() if i+1 < len(lines) else ""
         if name.startswith("pending-eyes-") and MAIL and eyes_any_mail(raw):
@@ -373,10 +387,20 @@ def main():
               "to guess which one was meant", flush=True)
         return 2
     seen = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
+    failed = 0
     while True:
         mark = _bell()
-        _, entries, trouble = queue()
+        headers, entries, trouble = queue()
         if trouble: print(trouble, flush=True)
+        if headers is None:
+            # THE POLL ITSELF FAILED: `entries` is empty because nothing was read, not because the queue is empty.
+            # Forgetting `seen` on it would shout every request again at the next good poll.
+            failed += 1
+            if UNTIL_CALLED and failed >= POLL_FAIL_LIMIT:
+                return 0
+            wait_for_bell(mark, PAUSE)
+            continue
+        failed = 0
         called = False
         for e in entries:
             if e["name"] in seen: continue

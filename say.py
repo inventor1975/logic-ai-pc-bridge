@@ -191,6 +191,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--answers", default="")
     ap.add_argument("--attach", default=None, metavar="PATH",
                     help="send this file; the text becomes its caption")
+    sp = ap.add_mutually_exclusive_group()
+    sp.add_argument("--speak", dest="speak", action="store_true", default=None,
+                    help="also send the reply as a voice note (default: only "
+                         "when it answers a voice note, and tts_run is set)")
+    sp.add_argument("--no-speak", dest="speak", action="store_false",
+                    help="text only, even when answering a voice note")
     ap.add_argument("--name", default=None)
     ap.add_argument("--wait", type=float, default=WAIT, metavar="SECONDS")
     ap.add_argument("--no-wait", action="store_true",
@@ -287,6 +293,21 @@ def main(argv: list[str]) -> int:
     ans = fixed
     if ans:
         rec["answers"] = ans
+    # ASKED BY VOICE, ANSWERED BY VOICE. Whether a request came in as a voice
+    # note is on record in its file ("voice": the saved audio), so the operator
+    # does not have to remember it: the reply is marked to be spoken too. Not
+    # for a file (its text is a caption), and only where synthesis is set up.
+    spoke = False
+    for rid in ans:
+        p = C.REQUESTS / f"{rid}.json"
+        p = p if p.exists() else C.SERVED / f"{rid}.json"
+        try:
+            spoke = spoke or bool(json.loads(p.read_text(encoding="utf-8")).get("voice"))
+        except Exception:
+            pass
+    speak = spoke if a.speak is None else a.speak
+    if speak and attach is None and C.TTS_RUN:
+        rec["speak"] = True
     # WHO PROPOSED THIS. The journal records what was sent and, until now, never
     # WHO SENT IT — two operators share one bridge, so a shared log with no
     # author cannot answer the first question anyone asks of it. Measured

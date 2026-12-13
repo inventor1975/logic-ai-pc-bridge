@@ -30,6 +30,7 @@
   "mail.appeared": "З'ЯВИЛОСЯ в {folder}:",
   "mail.gone_yours": "ЗНИКЛО з {folder} — забрали ви АБО видалили ми; сторож цього не розрізняє:",
   "mail.room_event": "ПАПКА ОБМІНУ — подія за зразком «{match}».",
+  "mail.private_label": "ТВОЯ ОСОБИСТА ТЕКА {folder} — надійшло; прочитай і дай операторові стислий виклад:",
   "watch.poll_failed": "опитування не вдалося: {error}",
   "watch.pattern_blind": "ЗРАЗОК СЛІПИЙ: вхід заявляє {claimed}, розпізнано {recognised} — виправ PATTERN у {file}",
   "watch.you_are_called": "ТЕЛЕГРАМ, ТЕБЕ КЛИЧУТЬ — {name} — {text}",

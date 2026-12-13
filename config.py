@@ -123,6 +123,19 @@ VOICE_LANG = _S.get("voice_lang") or None          # None = autodetect
 # name must appear in the transcript like any other address.
 VOICE_IS_ADDRESS_IN_PRIVATE = bool(_S.get("voice_is_address_in_private", True))
 
+# SPOKEN REPLIES. Asked by voice, answered by voice: an answer to a request that
+# came in as a voice note is ALSO sent as a voice note, after its text. The text
+# still goes first and stays the record; the voice is a reading of it.
+#
+# The synthesis is an EXTERNAL PROGRAM, like a handler: the product does not
+# ship a voice and stays dependency-free. tts_run is its argv; "{out}" in it is
+# replaced by the path of the file to write (OGG/Opus — what Telegram plays as
+# a voice note), and the text to speak arrives on stdin. Empty = no spoken
+# replies, and nothing changes.
+TTS_RUN = [str(x) for x in (_S.get("tts_run") or [])]
+TTS_MAX_CHARS = int(_S.get("tts_max_chars", 2000))   # longer text is cut at a sentence
+TTS_TIMEOUT = int(_S.get("tts_timeout_seconds", 120))
+
 # "Heard you, transcribing" — honest at that moment, and different from the
 # mark that means "stored, will be answered".
 HEARD_EMOJI = "🤔"
@@ -448,6 +461,18 @@ MAILWATCH_SCAN = float(_MW.get("scan_seconds", 60.0))    # once a minute
 # list -> behave exactly as before.
 FOLDER_ROOMS = [r for r in (_MW.get("folder_rooms") or [])
                 if r.get("match") and r.get("chat_id")]
+# A PRIVATE FOLDER INSIDE THE SHARED ONE. An operator's own channel to the
+# correspondent (questions out, answers back) sat under the shared root, so every
+# file of it called the session that watches the correspondent's mail: traffic
+# and tokens for the wrong session, measured on the first two files. Each entry
+# names a folder relative to the root; its events leave the general mail call,
+# and a new or changed file under `watch` (relative to that folder; empty = all
+# of it) becomes a call of its own, chat-less, so it falls to the private
+# session. Writes elsewhere in the folder (one's own questions) stay silent.
+#   "private_folders": [{"path": "Operator-Channel", "watch": "A"}]
+PRIVATE_FOLDERS = [
+    {"path": str(r["path"]).strip("/"), "watch": str(r.get("watch") or "").strip("/")}
+    for r in (_MW.get("private_folders") or []) if isinstance(r, dict) and r.get("path")]
 MAILWATCH_STATE = ROOT / "mail_watch_seen.json"  # what was shown; do not call twice
 # THE NOTICE'S HEADING COMES FROM SETTINGS. Whose folder it is, is known to the
 # installation and not to the product: a correspondent's name in the code is one

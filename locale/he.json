@@ -30,6 +30,7 @@
   "mail.appeared": "הופיע ב-{folder}:",
   "mail.gone_yours": "נעלם מ-{folder} — או שאתם לקחתם או שאנחנו מחקנו; השומר אינו מבחין בין השניים:",
   "mail.room_event": "תיקיית חילופין — אירוע לפי התבנית «{match}».",
+  "mail.private_label": "התיקייה הפרטית שלך {folder} — הגיע משהו; קרא וסכם עבור המפעיל:",
   "watch.poll_failed": "הבדיקה של התור נכשלה: {error}",
   "watch.pattern_blind": "התבנית עיוורת: התור מצהיר על {claimed}, זוהו {recognised} — תקן את PATTERN בקובץ {file}",
   "watch.you_are_called": "טלגרם, קוראים לך — {name} — {text}",
